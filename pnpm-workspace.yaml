@@ -3,8 +3,7 @@ allowBuilds:
 overrides:
   # Keep CLI/builders pinned while patching verified external consumer APIs.
   # Track removal of these overrides in GitHub issue 7.
-  "@vercel/fun>@tootallnate/once": 2.0.1
-  "@vercel/fun>tar": 8.0.2
+  "vercel>@vercel/fun": 1.4.1
   "@mapbox/node-pre-gyp>tar": 8.0.2
   "@vercel/python-analysis>js-yaml": 4.3.2
   # GHSA-g3hv-75wg-m249: upgrade every minimatch path, including legacy ts-morph.
@@ -23,4 +22,3 @@ patchedDependencies:
   "@mapbox/node-pre-gyp@2.0.0": patches/@mapbox__node-pre-gyp@2.0.0.patch
   # Preserve common's callable matcher with minimatch's named export.
   "@ts-morph/common@0.11.1": patches/@ts-morph__common@0.11.1.patch
-  "@vercel/fun@1.3.0": patches/@vercel__fun@1.3.0.patch

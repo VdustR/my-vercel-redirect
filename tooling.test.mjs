@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
+import { join } from "node:path";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -16,7 +14,6 @@ const cliRequire = createRequire(require.resolve("vercel/package.json"));
 const pythonRequire = createRequire(
   cliRequire.resolve("@vercel/python-analysis"),
 );
-const funRequire = createRequire(cliRequire.resolve("@vercel/fun"));
 const python = pythonRequire("@vercel/python-analysis");
 
 async function withFixture(run) {
@@ -79,91 +76,41 @@ test("malformed TOML terminates with a parser error", () => {
   assert.match(result.stderr, /TomlError/);
 });
 
-test("fun's event dependency preserves finish events and rejects aborted waits", async () => {
-  const once = funRequire("@tootallnate/once").default;
-  const emitter = new EventEmitter();
-  const finished = once(emitter, "finish");
-  emitter.emit("finish", "ok");
-  assert.deepEqual(await finished, ["ok"]);
-  const controller = new AbortController();
-  const aborted = once(emitter, "finish", { signal: controller.signal });
-  controller.abort();
-  const result = await Promise.race([
-    aborted.then(
-      () => "resolved",
-      () => "rejected",
-    ),
-    new Promise((resolve) => setTimeout(() => resolve("pending"), 250)),
-  ]);
-  assert.equal(result, "rejected");
-});
-
-for (const runtime of ["node", "python"]) {
-  test(
-    "fun extracts a streamed " + runtime + " runtime with strip 1",
-    async () => {
-      await withFixture(async (directory) => {
-        const source = join(directory, "source");
-        const destination = join(directory, "destination");
-        await mkdir(join(source, "runtime-root", "bin"), { recursive: true });
-        await mkdir(destination);
-        await writeFile(
-          join(source, "runtime-root", "bin", runtime),
-          "fixture",
-        );
-        const archivePath = join(directory, "node.tar.gz");
-        const packed = spawnSync("tar", [
-          "-czf",
-          archivePath,
-          "-C",
-          source,
-          "runtime-root",
-        ]);
-        assert.equal(packed.status, 0);
-        const archive = await readFile(archivePath);
-        const fetchPath = funRequire.resolve("node-fetch");
-        const previous = require.cache[fetchPath];
-        require.cache[fetchPath] = {
-          id: fetchPath,
-          filename: fetchPath,
-          loaded: true,
-          exports: async (url) => {
-            assert.equal(
-              new URL(url).hostname,
-              runtime === "node" ? "nodejs.org" : "python-binaries.zeit.sh",
-            );
-            return { ok: true, body: Readable.from(archive) };
-          },
-        };
-        try {
-          const installer = funRequire(
-            join(
-              dirname(cliRequire.resolve("@vercel/fun")),
-              `install-${runtime}.js`,
-            ),
-          );
-          const install =
-            runtime === "node"
-              ? installer.installNode
-              : installer.installPython;
-          await install(
-            destination,
-            runtime === "node" ? "24.19.0" : "3.12",
-            "linux",
-            "x64",
-          );
-          assert.equal(
-            await readFile(join(destination, "bin", runtime), "utf8"),
-            "fixture",
-          );
-        } finally {
-          if (previous) require.cache[fetchPath] = previous;
-          else delete require.cache[fetchPath];
-        }
-      });
+test("the CLI can invoke and destroy a zipped builder Lambda", async () => {
+  const { Lambda, FileBlob } = cliRequire("@vercel/build-utils");
+  const { createFunction } = cliRequire("@vercel/fun");
+  const asset = new Lambda({
+    files: {
+      "index.js": new FileBlob({
+        data: `exports.handler = async (event) => {
+          const { path } = JSON.parse(event.body);
+          if (path === "/error") throw new Error("fixture handler error");
+          return { statusCode: 200, body: process.env.FIXTURE_PREFIX + path };
+        };`,
+      }),
     },
-  );
-}
+    handler: "index.handler",
+    runtime: "nodejs",
+  });
+  const fn = await createFunction({
+    Code: { ZipFile: await asset.createZip() },
+    Handler: asset.handler,
+    Runtime: asset.runtime,
+    MemorySize: 3009,
+    Environment: { Variables: { FIXTURE_PREFIX: "received " } },
+  });
+  const invoke = (path) =>
+    fn({ Action: "Invoke", body: JSON.stringify({ method: "GET", path }) });
+  try {
+    assert.deepEqual(await invoke("/example"), {
+      statusCode: 200,
+      body: "received /example",
+    });
+    await assert.rejects(invoke("/error"), /fixture handler error/);
+  } finally {
+    await fn.destroy();
+  }
+});
 
 test("node-pre-gyp packages and reinstalls a binary from disk and HTTP", async () => {
   const nftRequire = createRequire(cliRequire.resolve("@vercel/nft"));
