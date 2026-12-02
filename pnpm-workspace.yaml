@@ -4,14 +4,15 @@ overrides:
   # Keep CLI/builders pinned while patching verified external consumer APIs.
   # Track removal of these overrides in GitHub issue 7.
   "@vercel/fun>@tootallnate/once": 2.0.1
-  "@vercel/fun>tar": 7.5.22
+  "@vercel/fun>tar": 8.0.2
+  "@mapbox/node-pre-gyp>tar": 8.0.2
   "@vercel/python-analysis>js-yaml": 4.3.2
   # GHSA-g3hv-75wg-m249: upgrade every minimatch path, including legacy ts-morph.
   # glob 14 supports minimatch 11's Matcher API; glob 13 bundles the old matcher.
-  "@vercel/python-analysis>minimatch": 11.0.2
-  "@ts-morph/common>minimatch": 11.0.2
-  "glob>minimatch": 11.0.2
-  "@vercel/nft>glob": 14.0.3
+  "@vercel/python-analysis>minimatch": 11.0.9
+  "@ts-morph/common>minimatch": 11.0.9
+  "glob>minimatch": 11.0.9
+  "@vercel/nft>glob": 14.0.6
   smol-toml: 1.9.0
   rollup: 3.30.0
   "vercel>undici": 6.29.1
@@ -19,5 +20,7 @@ overrides:
   "@vercel/blob>undici": 6.29.1
   "@vercel/sandbox>undici": 7.30.1
 patchedDependencies:
+  "@mapbox/node-pre-gyp@2.0.0": patches/@mapbox__node-pre-gyp@2.0.0.patch
   # Preserve common's callable matcher with minimatch's named export.
   "@ts-morph/common@0.11.1": patches/@ts-morph__common@0.11.1.patch
+  "@vercel/fun@1.3.0": patches/@vercel__fun@1.3.0.patch

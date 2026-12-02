@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -95,47 +98,122 @@ test("fun's event dependency preserves finish events and rejects aborted waits",
   assert.equal(result, "rejected");
 });
 
-test("fun's Node installer preserves streamed gzip extraction with strip 1", async () => {
+for (const runtime of ["node", "python"]) {
+  test(
+    "fun extracts a streamed " + runtime + " runtime with strip 1",
+    async () => {
+      await withFixture(async (directory) => {
+        const source = join(directory, "source");
+        const destination = join(directory, "destination");
+        await mkdir(join(source, "runtime-root", "bin"), { recursive: true });
+        await mkdir(destination);
+        await writeFile(
+          join(source, "runtime-root", "bin", runtime),
+          "fixture",
+        );
+        const archivePath = join(directory, "node.tar.gz");
+        const packed = spawnSync("tar", [
+          "-czf",
+          archivePath,
+          "-C",
+          source,
+          "runtime-root",
+        ]);
+        assert.equal(packed.status, 0);
+        const archive = await readFile(archivePath);
+        const fetchPath = funRequire.resolve("node-fetch");
+        const previous = require.cache[fetchPath];
+        require.cache[fetchPath] = {
+          id: fetchPath,
+          filename: fetchPath,
+          loaded: true,
+          exports: async (url) => {
+            assert.equal(
+              new URL(url).hostname,
+              runtime === "node" ? "nodejs.org" : "python-binaries.zeit.sh",
+            );
+            return { ok: true, body: Readable.from(archive) };
+          },
+        };
+        try {
+          const installer = funRequire(
+            join(
+              dirname(cliRequire.resolve("@vercel/fun")),
+              `install-${runtime}.js`,
+            ),
+          );
+          const install =
+            runtime === "node"
+              ? installer.installNode
+              : installer.installPython;
+          await install(
+            destination,
+            runtime === "node" ? "24.19.0" : "3.12",
+            "linux",
+            "x64",
+          );
+          assert.equal(
+            await readFile(join(destination, "bin", runtime), "utf8"),
+            "fixture",
+          );
+        } finally {
+          if (previous) require.cache[fetchPath] = previous;
+          else delete require.cache[fetchPath];
+        }
+      });
+    },
+  );
+}
+
+test("node-pre-gyp packages and reinstalls a binary from disk and HTTP", async () => {
+  const nftRequire = createRequire(cliRequire.resolve("@vercel/nft"));
+  const binary = nftRequire.resolve("@mapbox/node-pre-gyp/bin/node-pre-gyp");
   await withFixture(async (directory) => {
-    const source = join(directory, "source");
-    const destination = join(directory, "destination");
-    await mkdir(join(source, "node-v24.19.0", "bin"), { recursive: true });
-    await mkdir(destination);
-    await writeFile(join(source, "node-v24.19.0", "bin", "node"), "fixture");
-    const archivePath = join(directory, "node.tar.gz");
-    const packed = spawnSync("tar", [
-      "-czf",
-      archivePath,
-      "-C",
-      source,
-      "node-v24.19.0",
-    ]);
-    assert.equal(packed.status, 0);
-    const archive = await readFile(archivePath);
-    const fetchPath = funRequire.resolve("node-fetch");
-    const previous = require.cache[fetchPath];
-    require.cache[fetchPath] = {
-      id: fetchPath,
-      filename: fetchPath,
-      loaded: true,
-      exports: async (url) => {
-        assert.match(url, /^https:\/\/nodejs.org\/dist\/v24\.19\.0\//);
-        return { ok: true, body: Readable.from(archive) };
-      },
-    };
+    const run = (command, mirror) =>
+      promisify(execFile)(process.execPath, [binary, command], {
+        cwd: directory,
+        timeout: 5000,
+        env: { ...process.env, npm_config_fixture_binary_host_mirror: mirror },
+      });
+    await writeFile(
+      join(directory, "package.json"),
+      JSON.stringify({
+        name: "fixture",
+        version: "1.0.0",
+        main: "index.js",
+        binary: {
+          module_name: "fixture",
+          module_path: "binding",
+          package_name: "fixture.tar.gz",
+          host: "https://example.invalid/",
+        },
+      }),
+    );
+    const binding = join(directory, "binding");
+    const addon = join(binding, "fixture.node");
+    await mkdir(binding);
+    await writeFile(addon, "fixture binary");
+    const stage = join(directory, "build", "stage");
+    const disk = pathToFileURL(stage + "/").href;
+    await run("package", disk);
+    await rm(addon);
+    await run("install", disk);
+    assert.equal(await readFile(addon, "utf8"), "fixture binary");
+    const archive = await readFile(join(stage, "fixture.tar.gz"));
+    const server = createServer((request, response) => response.end(archive));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      const installer = funRequire(
-        join(dirname(cliRequire.resolve("@vercel/fun")), "install-node.js"),
-      );
-      await installer.installNode(destination, "24.19.0", "linux", "x64");
-      assert.equal(
-        await readFile(join(destination, "bin", "node"), "utf8"),
-        "fixture",
-      );
+      await rm(addon);
+      await run("install", `http://127.0.0.1:${server.address().port}/`);
+      assert.equal(await readFile(addon, "utf8"), "fixture binary");
     } finally {
-      if (previous) require.cache[fetchPath] = previous;
-      else delete require.cache[fetchPath];
+      await new Promise((resolve) => server.close(resolve));
     }
+    await rm(addon);
+    await assert.rejects(
+      run("install", pathToFileURL(directory + "/").href),
+      /Cannot find file/,
+    );
   });
 });
 
