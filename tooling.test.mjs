@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
+import { join } from "node:path";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -13,7 +14,6 @@ const cliRequire = createRequire(require.resolve("vercel/package.json"));
 const pythonRequire = createRequire(
   cliRequire.resolve("@vercel/python-analysis"),
 );
-const funRequire = createRequire(cliRequire.resolve("@vercel/fun"));
 const python = pythonRequire("@vercel/python-analysis");
 
 async function withFixture(run) {
@@ -76,66 +76,91 @@ test("malformed TOML terminates with a parser error", () => {
   assert.match(result.stderr, /TomlError/);
 });
 
-test("fun's event dependency preserves finish events and rejects aborted waits", async () => {
-  const once = funRequire("@tootallnate/once").default;
-  const emitter = new EventEmitter();
-  const finished = once(emitter, "finish");
-  emitter.emit("finish", "ok");
-  assert.deepEqual(await finished, ["ok"]);
-  const controller = new AbortController();
-  const aborted = once(emitter, "finish", { signal: controller.signal });
-  controller.abort();
-  const result = await Promise.race([
-    aborted.then(
-      () => "resolved",
-      () => "rejected",
-    ),
-    new Promise((resolve) => setTimeout(() => resolve("pending"), 250)),
-  ]);
-  assert.equal(result, "rejected");
+test("the CLI can invoke and destroy a zipped builder Lambda", async () => {
+  const { Lambda, FileBlob } = cliRequire("@vercel/build-utils");
+  const { createFunction } = cliRequire("@vercel/fun");
+  const asset = new Lambda({
+    files: {
+      "index.js": new FileBlob({
+        data: `exports.handler = async (event) => {
+          const { path } = JSON.parse(event.body);
+          if (path === "/error") throw new Error("fixture handler error");
+          return { statusCode: 200, body: process.env.FIXTURE_PREFIX + path };
+        };`,
+      }),
+    },
+    handler: "index.handler",
+    runtime: "nodejs",
+  });
+  const fn = await createFunction({
+    Code: { ZipFile: await asset.createZip() },
+    Handler: asset.handler,
+    Runtime: asset.runtime,
+    MemorySize: 3009,
+    Environment: { Variables: { FIXTURE_PREFIX: "received " } },
+  });
+  const invoke = (path) =>
+    fn({ Action: "Invoke", body: JSON.stringify({ method: "GET", path }) });
+  try {
+    assert.deepEqual(await invoke("/example"), {
+      statusCode: 200,
+      body: "received /example",
+    });
+    await assert.rejects(invoke("/error"), /fixture handler error/);
+  } finally {
+    await fn.destroy();
+  }
 });
 
-test("fun's Node installer preserves streamed gzip extraction with strip 1", async () => {
+test("node-pre-gyp packages and reinstalls a binary from disk and HTTP", async () => {
+  const nftRequire = createRequire(cliRequire.resolve("@vercel/nft"));
+  const binary = nftRequire.resolve("@mapbox/node-pre-gyp/bin/node-pre-gyp");
   await withFixture(async (directory) => {
-    const source = join(directory, "source");
-    const destination = join(directory, "destination");
-    await mkdir(join(source, "node-v24.19.0", "bin"), { recursive: true });
-    await mkdir(destination);
-    await writeFile(join(source, "node-v24.19.0", "bin", "node"), "fixture");
-    const archivePath = join(directory, "node.tar.gz");
-    const packed = spawnSync("tar", [
-      "-czf",
-      archivePath,
-      "-C",
-      source,
-      "node-v24.19.0",
-    ]);
-    assert.equal(packed.status, 0);
-    const archive = await readFile(archivePath);
-    const fetchPath = funRequire.resolve("node-fetch");
-    const previous = require.cache[fetchPath];
-    require.cache[fetchPath] = {
-      id: fetchPath,
-      filename: fetchPath,
-      loaded: true,
-      exports: async (url) => {
-        assert.match(url, /^https:\/\/nodejs.org\/dist\/v24\.19\.0\//);
-        return { ok: true, body: Readable.from(archive) };
-      },
-    };
+    const run = (command, mirror) =>
+      promisify(execFile)(process.execPath, [binary, command], {
+        cwd: directory,
+        timeout: 5000,
+        env: { ...process.env, npm_config_fixture_binary_host_mirror: mirror },
+      });
+    await writeFile(
+      join(directory, "package.json"),
+      JSON.stringify({
+        name: "fixture",
+        version: "1.0.0",
+        main: "index.js",
+        binary: {
+          module_name: "fixture",
+          module_path: "binding",
+          package_name: "fixture.tar.gz",
+          host: "https://example.invalid/",
+        },
+      }),
+    );
+    const binding = join(directory, "binding");
+    const addon = join(binding, "fixture.node");
+    await mkdir(binding);
+    await writeFile(addon, "fixture binary");
+    const stage = join(directory, "build", "stage");
+    const disk = pathToFileURL(stage + "/").href;
+    await run("package", disk);
+    await rm(addon);
+    await run("install", disk);
+    assert.equal(await readFile(addon, "utf8"), "fixture binary");
+    const archive = await readFile(join(stage, "fixture.tar.gz"));
+    const server = createServer((request, response) => response.end(archive));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      const installer = funRequire(
-        join(dirname(cliRequire.resolve("@vercel/fun")), "install-node.js"),
-      );
-      await installer.installNode(destination, "24.19.0", "linux", "x64");
-      assert.equal(
-        await readFile(join(destination, "bin", "node"), "utf8"),
-        "fixture",
-      );
+      await rm(addon);
+      await run("install", `http://127.0.0.1:${server.address().port}/`);
+      assert.equal(await readFile(addon, "utf8"), "fixture binary");
     } finally {
-      if (previous) require.cache[fetchPath] = previous;
-      else delete require.cache[fetchPath];
+      await new Promise((resolve) => server.close(resolve));
     }
+    await rm(addon);
+    await assert.rejects(
+      run("install", pathToFileURL(directory + "/").href),
+      /Cannot find file/,
+    );
   });
 });
 
