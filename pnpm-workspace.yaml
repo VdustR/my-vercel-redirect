@@ -7,7 +7,7 @@ overrides:
   "@mapbox/node-pre-gyp>tar": 8.0.2
   "@vercel/python-analysis>js-yaml": 4.3.2
   # GHSA-g3hv-75wg-m249: upgrade every minimatch path, including legacy ts-morph.
-  # glob 14 supports minimatch 11's Matcher API; glob 13 bundles the old matcher.
+  # NFT uses glob/raw so this override reaches its runtime matcher.
   "@vercel/python-analysis>minimatch": 11.0.9
   "@ts-morph/common>minimatch": 11.0.9
   "glob>minimatch": 11.0.9
@@ -22,3 +22,4 @@ patchedDependencies:
   "@mapbox/node-pre-gyp@2.0.0": patches/@mapbox__node-pre-gyp@2.0.0.patch
   # Preserve common's callable matcher with minimatch's named export.
   "@ts-morph/common@0.11.1": patches/@ts-morph__common@0.11.1.patch
+  "@vercel/nft@1.10.0": patches/@vercel__nft@1.10.0.patch

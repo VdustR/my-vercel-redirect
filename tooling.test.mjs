@@ -225,7 +225,7 @@ test("NFT's glob consumer preserves assets, ignores, and unresolved warnings", a
       'const fs = require("fs"); const path = require("path"); fs.readdirSync(path.join(__dirname, "assets")); require("missing-fixture-dependency");',
     );
     const nftRequire = createRequire(cliRequire.resolve("@vercel/nft"));
-    const { glob } = nftRequire("glob");
+    const { glob } = nftRequire("glob/raw");
     assert.deepEqual(
       (
         await glob("assets/**/*.txt", {
