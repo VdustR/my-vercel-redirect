@@ -8,9 +8,9 @@ overrides:
   "@vercel/python-analysis>js-yaml": 4.3.2
   # GHSA-g3hv-75wg-m249: upgrade every minimatch path, including legacy ts-morph.
   # NFT uses glob/raw so this override reaches its runtime matcher.
-  "@vercel/python-analysis>minimatch": 11.0.9
-  "@ts-morph/common>minimatch": 11.0.9
-  "glob>minimatch": 11.0.9
+  "@vercel/python-analysis>minimatch": 11.0.10
+  "@ts-morph/common>minimatch": 11.0.10
+  "glob>minimatch": 11.0.10
   "@vercel/nft>glob": 14.0.6
   smol-toml: 1.9.0
   rollup: 3.30.0
