@@ -4,13 +4,12 @@
     "build": "pnpm typecheck",
     "format": "prettier --ignore-unknown --write .",
     "format:check": "prettier --check .",
-    "test": "node --test middleware.test.mjs tooling.test.mjs && node tooling-undici.test.mjs",
+    "test": "node --test middleware.test.mjs",
     "typecheck": "tsc"
   },
   "devDependencies": {
     "prettier": "3.9.6",
-    "typescript": "7.0.2",
-    "vercel": "59.1.4"
+    "typescript": "7.0.2"
   },
   "packageManager": "pnpm@11.22.0",
   "engines": {

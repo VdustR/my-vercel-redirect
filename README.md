@@ -1,33 +1,14 @@
-# My Vercel App for Subdomain Redirects
+# Domain redirects
 
-This Vercel application redirects the apex domain to GitHub Pages and keeps the
-`blog` subdomain as a convenience URL using Routing Middleware.
+Cloudflare Workers Builds deploys pushes to main to both production Workers.
 
-| Source            | Destination        |
-| ----------------- | ------------------ |
-| `vdustr.dev`      | `vdustr.github.io` |
-| `blog.vdustr.dev` | `vdustr.dev/blog`  |
+| Domain          | Destination      |
+| --------------- | ---------------- |
+| vdustr.dev      | vdustr.github.io |
+| blog.vdustr.dev | vdustr.dev/blog  |
 
-## Usage
-
-1. Fork this repository and update the `domain` and `redirects` variables in `middleware.ts`.
-2. Deploy your forked repository to Vercel and configure the domains listed in `redirects`.
-3. Set up the domain in your Vercel project:  
-   ![Vercel Domain Setup](./docs/setupDomain.png)
-
-## Local Testing
-
-- Install [mise](https://mise.jdx.dev/), then run `mise install`.
-- Run `mise run install` to install dependencies.
-- Run `mise run dev` to start the local development server.
-- Open your browser and visit `http://dev.localhost:3000` or
-  `http://blog.dev.localhost:3000`.
-- Run `mise run check` to check formatting and types.
-
-## Reference
-
-- [Redirects](https://vercel.com/docs/concepts/edge-network/redirects)
-- [Edge Middleware](https://vercel.com/docs/concepts/functions/edge-middleware)
+Run `mise install`, `mise run install`, and `mise run check` to validate a change.
+Use `mise run dev` to test locally at `http://dev.localhost:8787` or `http://blog.dev.localhost:8787`.
 
 ## License
 

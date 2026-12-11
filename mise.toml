@@ -1,16 +1,13 @@
 [tools]
 node = "24.19.0"
 pnpm = "11.22.0"
+"npm:wrangler" = "4.172.1"
 
 [tasks.check]
 depends = ["format", "test", "typecheck"]
 
 [tasks.dev]
-run = "pnpm exec vercel dev"
-
-[tasks.dev.env]
-DOMAIN = "dev.localhost"
-ENABLE_EXPERIMENTAL_COREPACK = "1"
+run = "wrangler dev --var DOMAIN:dev.localhost"
 
 [tasks.format]
 run = "pnpm format:check"
