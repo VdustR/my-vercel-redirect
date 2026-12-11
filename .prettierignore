@@ -1,4 +1,4 @@
-.vercel
+.wrangler
 node_modules
 /pnpm-lock.yaml
 
